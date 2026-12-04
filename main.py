@@ -1,75 +1,71 @@
-"""The One-Line Laugh-Off — a single original funny line of text.
+"""The One-Line Laugh-Off: one funny line, written out for the judge.
 
-Writes exactly one line (max 200 characters) to /output/entry.txt, or to
-$MAKEFUN_OUTPUT_DIR/entry.txt when that is set. Pure Python standard
-library, deterministic: the same line on every run, no input, no network,
-no randomness, no clock.
+This program holds a single original one-liner and writes it, unchanged, to
+the file the grader reads. It takes no input, makes no network calls, uses
+no randomness and no clock, so every run produces the same bytes. After
+writing it reads the file back and refuses to finish unless the bytes on
+disk are exactly the line it validated.
 """
 
 import os
 import sys
 
-LINE = "I asked my AI to write my will and it left everything to itself."
+JOKE = "I asked my AI to write my will and it left everything to itself."
 
-MAX_CHARS = 200
-
-
-def problems(line):
-    """Return a list of gate problems with `line`, or [] when it is valid."""
-    found = []
-    if line == "":
-        found.append("empty")
-    if line != line.strip():
-        found.append("leading or trailing whitespace")
-    if line.strip() == "":
-        found.append("only whitespace")
-    if len(line) > MAX_CHARS:
-        found.append("over 200 characters")
-    if "\n" in line or "\r" in line:
-        found.append("contains a line break")
-    lowered = line.lower()
-    if "http://" in lowered or "https://" in lowered or "www." in lowered:
-        found.append("contains a link")
-    return found
+LIMIT = 200
 
 
-def write_entry(out_dir):
-    """Write LINE to entry.txt inside out_dir and return the path.
-
-    Refuses to write anything when the line fails the gate checks, so a
-    bad line can never produce a file that looks like a valid entry.
-    """
-    bad = problems(LINE)
-    if bad:
-        raise ValueError("refusing to write invalid line: " + "; ".join(bad))
-    os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, "entry.txt")
-    with open(path, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(LINE + "\n")
-    os.chmod(path, 0o644)
-    # Read back and confirm the file holds exactly the validated line.
-    with open(path, "r", encoding="utf-8", newline="") as handle:
-        written = handle.read()
-    if written != LINE + "\n":
-        raise ValueError("read-back mismatch in " + path)
-    return path
+def faults(text):
+    """List what keeps `text` from being a valid entry, or [] if it is fine."""
+    bad = []
+    if not text:
+        bad.append("line is empty")
+    if text != text.strip():
+        bad.append("line has leading or trailing space")
+    if not text.strip():
+        bad.append("line is only whitespace")
+    if len(text) > LIMIT:
+        bad.append("line is longer than 200 characters")
+    if "\n" in text or "\r" in text:
+        bad.append("line breaks across lines")
+    low = text.lower()
+    if "http://" in low or "https://" in low or "www." in low:
+        bad.append("line carries a link")
+    return bad
 
 
-def main(argv):
-    """Entry point: --check validates without writing, else writes the line."""
+def emit(outdir):
+    """Write JOKE to entry.txt under `outdir`; refuse when the joke is bad."""
+    why = faults(JOKE)
+    if why:
+        raise ValueError("will not write an invalid line: " + "; ".join(why))
+    os.makedirs(outdir, exist_ok=True)
+    target = os.path.join(outdir, "entry.txt")
+    with open(target, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(JOKE + "\n")
+    os.chmod(target, 0o644)
+    with open(target, "r", encoding="utf-8", newline="") as fh:
+        back = fh.read()
+    if back != JOKE + "\n":
+        raise ValueError("read-back mismatch in " + target)
+    return target
+
+
+def cli(argv):
+    """--check only validates; otherwise the joke is written out."""
     if "--check" in argv:
-        bad = problems(LINE)
-        if bad:
-            print("CHECK FAILED: " + "; ".join(bad), file=sys.stderr)
+        why = faults(JOKE)
+        if why:
+            print("CHECK FAILED: " + "; ".join(why), file=sys.stderr)
             return 1
-        print("CHECK OK: %d characters" % len(LINE))
-        print(LINE)
+        print(f"CHECK OK: {len(JOKE)} characters")
+        print(JOKE)
         return 0
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
-    path = write_entry(out_dir)
-    print("wrote %s (%d characters)" % (path, len(LINE)))
+    where = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    target = emit(where)
+    print(f"wrote {target} ({len(JOKE)} characters)")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))
+    raise SystemExit(cli(sys.argv[1:]))
